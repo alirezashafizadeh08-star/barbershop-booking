@@ -15,7 +15,8 @@
 | پنل مدیریت، احراز هویت و لغو نوبت را بفهمید | [`docs/features/appointments/FRD.md`](features/appointments/FRD.md) |
 | معماری فنی، APIها و ساختار پروژه را بفهمید | [`docs/architecture/overview.md`](architecture/overview.md) |
 | نحوه راه‌اندازی و اجرای پروژه را بدانید | [`README.md`](../README.md) |
-| قوانین کاری عامل‌های هوش مصنوعی را بدانید | [`AGENTS.md`](../AGENTS.md) |
+| قوانین کاری عامل‌های هوش مصنوعی و پروتکل پنج‌مرحله‌ای را بدانید | [`AGENTS.md`](../AGENTS.md) |
+| جزئیات اجرایی و چک‌لیست همکاری با ایجنت را بدانید | [`docs/AGENT_RULES.md`](AGENT_RULES.md) |
 
 ---
 
@@ -24,6 +25,7 @@
 ```
 docs/
 ├── README.md                        ← همین فایل (راهنمای مستندات)
+├── AGENT_RULES.md                   ← آیین‌نامه تفصیلی همکاری با ایجنت
 ├── product/
 │   └── PRD.md                       ← سند نیازمندی‌های محصول
 ├── features/
@@ -47,7 +49,7 @@ docs/
 | قوانین کسب‌وکار (R1–R4) | `docs/product/PRD.md` (تعریف اولیه)، `docs/features/*/FRD.md` (جزئیات پیاده‌سازی) |
 | APIها و endpointها | `docs/features/*/FRD.md` (کاربرد)، `docs/architecture/overview.md` (فهرست کامل) |
 | ساختار فنی و معماری | `docs/architecture/overview.md` |
-| قوانین عامل AI و پشته فنی | `AGENTS.md` |
+| قوانین عامل AI و پشته فنی | `AGENTS.md` (نقطه ورود و پروتکل)، `docs/AGENT_RULES.md` (جزئیات اجرایی) |
 | راه‌اندازی و اجرا | `README.md` |
 | سؤالات باز | `docs/product/PRD.md` بخش ۹ |
 
