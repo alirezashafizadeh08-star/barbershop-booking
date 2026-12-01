@@ -39,10 +39,12 @@ Supabase PostgreSQL (Session Pooler)
 
 ```
 client/src/
-├── api/          → توابع ارتباط با REST API بک‌اند
-├── components/   → کامپوننت‌های UI (فرم رزرو، پنل مدیریت)
-├── types/        → تعریف تایپ‌های TypeScript
-└── utils/        → اعتبارسنجی و توابع تاریخ/زمان
+├── ui/           → اجزای بصری عمومی مشترک (Card، Input، Modal)
+├── features/     → ماژول‌های هر قابلیت با تفکیک Fetch (api/) از منطق کسب‌وکار (model/):
+│   ├── services/       → کاتالوگ خدمات، قوانین انتخاب خدمت و ServiceSelector
+│   ├── booking/        → ارسال رزرو، قوانین اعتبارسنجی رزرو و BookingForm
+│   └── appointments/   → API پنل مدیریت، مدیریت نشست و منطق نوبت‌ها، AdminAppointments
+└── utils/        → توابع خالص مشترک تاریخ/ساعت Asia/Tehran، ارقام و فرمت‌دهی فارسی
 ```
 
 ### پروکسی توسعه

@@ -12,7 +12,7 @@ import {
   validateBookingTime,
   validateFullName,
   validatePhone,
-} from '../src/utils/validation.ts';
+} from '../src/features/booking/model/bookingValidation.ts';
 
 // Saturday 2026-01-03 11:30 in Asia/Tehran (UTC+03:30) == 08:00 UTC (inside working hours)
 const NOW = new Date('2026-01-03T08:00:00Z');

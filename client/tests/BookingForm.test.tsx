@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingForm } from '../src/components/BookingForm.tsx';
-import type { Service } from '../src/types/service.ts';
+import { BookingForm } from '../src/features/booking/components/BookingForm.tsx';
+import type { Service } from '../src/features/services/types.ts';
 
 // Saturday 2026-01-03 08:30 in Asia/Tehran
 const NOW_UTC = '2026-01-03T05:00:00Z';

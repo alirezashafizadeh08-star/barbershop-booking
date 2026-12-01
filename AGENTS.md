@@ -93,11 +93,12 @@ barbershop-booking/
 │   ├── index.html
 │   ├── package.json
 │   ├── vite.config.ts
+│   ├── vitest.config.ts
+│   ├── tests/                 # تست‌های واحد و کامپوننت‌های فرانت‌اند
 │   └── src/
-│       ├── api/               # ارتباط با APIهای سرور
-│       ├── components/        # کامپوننت‌های فرم رزرو و پنل مدیریت
-│       ├── types/             # تایپ‌های TypeScript
-│       ├── utils/             # توابع اعتبارسنجی و تاریخ/زمان
+│       ├── ui/                # اجزای بصری عمومی مشترک (Card، Input، Modal)
+│       ├── features/          # قابلیت‌ها (services، booking، appointments؛ با تفکیک api و model)
+│       ├── utils/             # ابزارهای خالص تاریخ/ساعت تهران، ارقام و فرمت‌دهی
 │       ├── App.tsx
 │       └── main.tsx
 └── server/                    # بک‌اند (Express + Prisma + PostgreSQL)

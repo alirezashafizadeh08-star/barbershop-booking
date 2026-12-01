@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AdminAppointments } from '../src/components/AdminAppointments.tsx';
+import { AdminAppointments } from '../src/features/appointments/components/AdminAppointments.tsx';
 
 const APPOINTMENT = {
   id: 'appt-1',

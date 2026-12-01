@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { fetchServices } from './api/services.ts';
-import { BookingForm } from './components/BookingForm.tsx';
-import { AdminAppointments } from './components/AdminAppointments.tsx';
-import type { Service } from './types/service.ts';
+import { AdminAppointments } from './features/appointments/components/AdminAppointments.tsx';
+import { BookingForm } from './features/booking/components/BookingForm.tsx';
+import { useServicesCatalog } from './features/services/hooks/useServicesCatalog.ts';
+import { Card } from './ui/Card.tsx';
 
-type FetchState = 'loading' | 'success' | 'error';
 type ViewMode = 'booking' | 'admin';
 
 function App() {
@@ -17,8 +16,7 @@ function App() {
     return 'booking';
   });
 
-  const [services, setServices] = useState<Service[]>([]);
-  const [state, setState] = useState<FetchState>('loading');
+  const { services, state } = useServicesCatalog();
 
   // Handle URL change / back button
   useEffect(() => {
@@ -34,22 +32,6 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchServices(controller.signal)
-      .then((data) => {
-        setServices(data.services);
-        setState('success');
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        setState('error');
-      });
-
-    return () => controller.abort();
-  }, []);
-
   function navigateTo(mode: ViewMode) {
     setViewMode(mode);
     if (mode === 'admin') {
@@ -61,10 +43,10 @@ function App() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-stone-50 p-2.5 sm:p-5 text-stone-800">
-      <section
-        className={`w-full rounded-2xl bg-white p-4 sm:p-7 shadow-xs sm:shadow-sm border border-stone-100 transition-all ${
-          viewMode === 'admin' ? 'max-w-xl md:max-w-2xl' : 'max-w-lg'
-        }`}
+      <Card
+        as="section"
+        variant="shell"
+        className={viewMode === 'admin' ? 'max-w-xl md:max-w-2xl' : 'max-w-lg'}
       >
         {viewMode === 'admin' ? (
           <AdminAppointments onBackToBooking={() => navigateTo('booking')} />
@@ -113,7 +95,7 @@ function App() {
             )}
           </>
         )}
-      </section>
+      </Card>
     </main>
   );
 }

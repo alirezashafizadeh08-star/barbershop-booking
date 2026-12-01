@@ -1,4 +1,4 @@
-import type { ServicesResponse } from '../types/service.ts';
+import type { ServicesResponse } from '../types.ts';
 
 export async function fetchServices(signal?: AbortSignal): Promise<ServicesResponse> {
   const response = await fetch('/api/services', { signal });
