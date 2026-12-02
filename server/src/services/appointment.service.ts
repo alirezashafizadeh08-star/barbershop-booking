@@ -1,8 +1,10 @@
 import { prisma } from '../lib/prisma.ts';
-import { BadRequestError, ConflictError, NotFoundError } from '../errors/appError.ts';
+import { ConflictError, NotFoundError, ValidationError } from '../errors/appError.ts';
 import { generateTrackingCode } from '../utils/trackingCode.ts';
 import {
+  CONFLICTING_SERVICES_MESSAGE,
   getLatestStartTime,
+  hasConflictingServiceNames,
   isValidCalendarDate,
   normalizeDigits,
 } from '../utils/bookingValidation.ts';
@@ -58,6 +60,7 @@ function isTrackingCodeUniqueViolation(error: unknown): boolean {
 /**
  * Creates a real appointment in the database within a concise atomic transaction.
  * Performs CPU validations and base configuration lookups before opening the transaction,
+ * enforces service mutual exclusion against real DB service records (no hardcoded UUIDs),
  * guarantees atomicity for overlap verification, customer upsert, and appointment creation,
  * and handles potential trackingCode UNIQUE constraint collisions via safe retries.
  */
@@ -73,22 +76,31 @@ export async function createAppointment(
 
   // 1. Pre-transaction CPU & calendar validations (Asia/Tehran)
   if (!isValidCalendarDate(trimmedDate)) {
-    throw new BadRequestError('تاریخ یا ساعت واردشده نامعتبر است.');
+    const msg = 'تاریخ یا ساعت واردشده نامعتبر است.';
+    throw new ValidationError(msg, { date: [msg] });
   }
 
   const [year, month, day] = trimmedDate.split('-').map(Number);
   const dateObj = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   if (dateObj.getUTCDay() === 5) {
-    throw new BadRequestError('آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.');
+    const msg = 'آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.';
+    throw new ValidationError(msg, { date: [msg] });
   }
 
   const startAt = new Date(`${trimmedDate}T${trimmedTime}:00+03:30`);
   if (Number.isNaN(startAt.getTime())) {
-    throw new BadRequestError('تاریخ یا ساعت واردشده نامعتبر است.');
+    const msg = 'تاریخ یا ساعت واردشده نامعتبر است.';
+    throw new ValidationError(msg, { time: [msg] });
   }
 
   if (startAt.getTime() <= Date.now()) {
-    throw new BadRequestError('امکان رزرو نوبت در گذشته یا زمان فعلی وجود ندارد.');
+    const msg = 'امکان رزرو نوبت در گذشته یا زمان فعلی وجود ندارد.';
+    throw new ValidationError(msg, { time: [msg] });
+  }
+
+  if (new Set(serviceIds).size !== serviceIds.length) {
+    const msg = 'شناسه خدمات انتخابی نباید تکراری باشد.';
+    throw new ValidationError(msg, { serviceIds: [msg] });
   }
 
   // 2. Pre-transaction lookup of active barber, branch, and requested services in one roundtrip
@@ -115,7 +127,15 @@ export async function createAppointment(
 
   const services = barber.branch.services;
   if (services.length !== serviceIds.length) {
-    throw new BadRequestError('یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.');
+    const msg = 'یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.';
+    throw new ValidationError(msg, { serviceIds: [msg] });
+  }
+
+  // Enforce mutual exclusion («اصلاح مو» vs «اصلاح مو و ریش») using real DB service records (C2/D3)
+  if (hasConflictingServiceNames(services.map((s) => s.name))) {
+    throw new ValidationError(CONFLICTING_SERVICES_MESSAGE, {
+      serviceIds: [CONFLICTING_SERVICES_MESSAGE],
+    });
   }
 
   // 3. Compute duration, price, snapshot name, and verify closing boundary (R1)
@@ -126,31 +146,28 @@ export async function createAppointment(
 
   const latestStart = getLatestStartTime(totalDurationMinutes);
   if (trimmedTime > latestStart) {
-    throw new BadRequestError(
-      `با توجه به مدت‌زمان خدمت (${totalDurationMinutes} دقیقه)، آخرین ساعت شروع مجاز ${latestStart} است.`,
-    );
+    const msg = `با توجه به مدت‌زمان خدمت (${totalDurationMinutes} دقیقه)، آخرین ساعت شروع مجاز ${latestStart} است.`;
+    throw new ValidationError(msg, { time: [msg] });
   }
 
   const endAt = new Date(startAt.getTime() + totalDurationMinutes * 60 * 1000);
   if (Number.isNaN(endAt.getTime())) {
-    throw new BadRequestError('تاریخ یا ساعت واردشده نامعتبر است.');
+    const msg = 'تاریخ یا ساعت واردشده نامعتبر است.';
+    throw new ValidationError(msg, { time: [msg] });
   }
 
   // 4. Atomic transaction for overlap check, customer upsert, and appointment creation
-  // Retries automatically if a random trackingCode collides with the database UNIQUE constraint
   for (let attempt = 0; attempt < MAX_TRACKING_CODE_RETRIES; attempt++) {
     const trackingCode = codeGenerator();
 
     try {
       return await prisma.$transaction(
         async (tx) => {
-          // Verify start time is still strictly in the future at transaction execution time (R3)
           if (startAt.getTime() <= Date.now()) {
-            throw new BadRequestError('امکان رزرو نوبت در گذشته یا زمان فعلی وجود ندارد.');
+            const msg = 'امکان رزرو نوبت در گذشته یا زمان فعلی وجود ندارد.';
+            throw new ValidationError(msg, { time: [msg] });
           }
 
-          // Check for overlapping active appointments for this barber (R2)
-          // Also enforced at PostgreSQL level by exclusion constraint `appointments_no_overlap_active`
           const overlapping = await tx.appointment.findFirst({
             where: {
               barberId: barber.id,
@@ -166,14 +183,12 @@ export async function createAppointment(
             );
           }
 
-          // Upsert customer atomically with appointment creation
           const customer = await tx.customer.upsert({
             where: { phone: normalizedPhone },
             update: { fullName: trimmedName },
             create: { fullName: trimmedName, phone: normalizedPhone },
           });
 
-          // Create appointment — relies on DB UNIQUE constraint on tracking_code
           const appointment = await tx.appointment.create({
             data: {
               branchId: barber.branchId,

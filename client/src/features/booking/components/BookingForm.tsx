@@ -7,7 +7,7 @@ import {
   toggleServiceSelection,
 } from '../../services/model/serviceRules.ts';
 import type { Service } from '../../services/types.ts';
-import { submitBooking } from '../api/bookingApi.ts';
+import { BookingApiError, submitBooking } from '../api/bookingApi.ts';
 import {
   buildBookingPayload,
   formatDuration,
@@ -198,8 +198,22 @@ export function BookingForm({ services, onSubmit }: BookingFormProps) {
         onSubmit(payload);
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'خطای نامشخصی در ثبت نوبت رخ داد.';
-      setSubmitError(message);
+      if (err instanceof BookingApiError && Object.keys(err.fieldErrors).length > 0) {
+        setErrors((prev) => ({ ...prev, ...err.fieldErrors }));
+        const serverTouched: Record<string, boolean> = {};
+        for (const key of Object.keys(err.fieldErrors)) {
+          serverTouched[key] = true;
+        }
+        setTouched((prev) => ({ ...prev, ...serverTouched }));
+
+        const shownInline = Object.values(err.fieldErrors).includes(err.message);
+        if (!shownInline) {
+          setSubmitError(err.message);
+        }
+      } else {
+        const message = err instanceof Error ? err.message : 'خطای نامشخصی در ثبت نوبت رخ داد.';
+        setSubmitError(message);
+      }
     } finally {
       setIsSubmitting(false);
     }

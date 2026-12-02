@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CONFLICTING_SERVICES_MESSAGE,
   bookingRequestSchema,
   getLatestStartTime,
   getTehranCurrentTime,
   getTehranDateWithOffset,
   getTehranMaxBookingDate,
   getTehranTodayDate,
+  hasConflictingServiceNames,
   isValidCalendarDate,
   normalizeDigits,
 } from '../../src/utils/bookingValidation.ts';
@@ -13,8 +15,7 @@ import {
 // Saturday 2026-01-03 11:30 in Asia/Tehran (UTC+03:30) == 08:00 UTC (inside working hours)
 const NOW_UTC = '2026-01-03T08:00:00Z';
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111';
-const HAIRCUT_ID = '00000000-0000-4000-8000-000000000011';
-const HAIRCUT_AND_BEARD_ID = '00000000-0000-4000-8000-000000000012';
+const SECOND_SERVICE_ID = '22222222-2222-4222-8222-222222222222';
 
 function buildPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -72,6 +73,17 @@ describe('R1: latest allowed start time', () => {
   });
 });
 
+describe('C2/D3: service mutual exclusion without hardcoded UUIDs', () => {
+  it('detects conflict purely by real service names', () => {
+    expect(hasConflictingServiceNames(['اصلاح مو', 'اصلاح مو و ریش'])).toBe(true);
+    expect(hasConflictingServiceNames(['اصلاح مو', 'رنگ مو'])).toBe(false);
+    expect(hasConflictingServiceNames(['اصلاح مو و ریش', 'شست‌وشو و حالت‌دهی'])).toBe(false);
+    expect(CONFLICTING_SERVICES_MESSAGE).toBe(
+      'امکان انتخاب هم‌زمان «اصلاح مو» و «اصلاح مو و ریش» وجود ندارد.',
+    );
+  });
+});
+
 describe('bookingRequestSchema', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -82,38 +94,69 @@ describe('bookingRequestSchema', () => {
     vi.useRealTimers();
   });
 
-  it('accepts a valid booking and normalizes the phone number', () => {
-    const result = bookingRequestSchema.safeParse(buildPayload({ phone: '۰۹۱۲۳۴۵۶۷۸۹' }));
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.phone).toBe('09123456789');
+  it('accepts valid Persian/English names and R10 phones (English, Persian, Arabic digits)', () => {
+    for (const phone of ['09123456789', '۰۹۱۲۳۴۵۶۷۸۹', '٠٩١٢٣٤٥٦٧٨٩']) {
+      const result = bookingRequestSchema.safeParse(
+        buildPayload({ fullName: 'نرگس‌خاتون رضایی', phone }),
+      );
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.phone).toBe('09123456789');
+      }
     }
   });
 
-  it('rejects invalid names and phone numbers', () => {
-    expect(firstIssue(buildPayload({ fullName: 'ع' }))).toBe('نام و نام خانوادگی باید حداقل ۲ حرف باشد.');
+  it('rejects empty and invalid customer names with clear Persian messages', () => {
+    expect(firstIssue(buildPayload({ fullName: '' }))).toBe(
+      'لطفاً نام و نام خانوادگی خود را وارد کنید.',
+    );
+    expect(firstIssue(buildPayload({ fullName: '   ' }))).toBe(
+      'لطفاً نام و نام خانوادگی خود را وارد کنید.',
+    );
+    expect(firstIssue(buildPayload({ fullName: 'ع' }))).toBe(
+      'نام و نام خانوادگی باید حداقل ۲ حرف باشد.',
+    );
     expect(firstIssue(buildPayload({ fullName: 'Ali 123' }))).toBe(
       'نام فقط باید شامل حروف فارسی یا انگلیسی و فاصله باشد (بدون عدد یا علامت).',
     );
-    expect(firstIssue(buildPayload({ phone: '0812345678' }))).toBe(
-      'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
-    );
   });
 
-  it('rejects empty, malformed and mutually exclusive service selections', () => {
-    expect(firstIssue(buildPayload({ serviceIds: [] }))).toBe('حداقل یک خدمت باید انتخاب شود.');
-    expect(firstIssue(buildPayload({ serviceIds: ['not-a-uuid'] }))).toBe('شناسه خدمت نامعتبر است.');
-    expect(firstIssue(buildPayload({ serviceIds: [HAIRCUT_ID, HAIRCUT_AND_BEARD_ID] }))).toBe(
-      'امکان انتخاب هم‌زمان «اصلاح مو» و «اصلاح مو و ریش» وجود ندارد.',
+  it('R10: rejects empty or invalid mobile numbers', () => {
+    expect(firstIssue(buildPayload({ phone: '   ' }))).toBe(
+      'لطفاً شماره موبایل خود را وارد کنید.',
     );
+    for (const badPhone of ['08123456789', '0912345678', '091234567890', '0912abc6789', '۰۸۱۲۳۴۵۶۷۸۹']) {
+      expect(firstIssue(buildPayload({ phone: badPhone }))).toBe(
+        'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+      );
+    }
+  });
+
+  it('rejects empty, malformed, and duplicate serviceIds without hardcoding service UUIDs', () => {
+    expect(firstIssue(buildPayload({ serviceIds: [] }))).toBe('حداقل یک خدمت باید انتخاب شود.');
+    expect(firstIssue(buildPayload({ serviceIds: ['not-a-uuid'] }))).toBe(
+      'شناسه خدمت نامعتبر است.',
+    );
+    expect(firstIssue(buildPayload({ serviceIds: [SERVICE_ID, SERVICE_ID] }))).toBe(
+      'شناسه خدمات انتخابی نباید تکراری باشد.',
+    );
+    // Schema itself does not block arbitrary valid UUID pairs; DB-level name check handles mutual exclusion
+    expect(
+      bookingRequestSchema.safeParse(buildPayload({ serviceIds: [SERVICE_ID, SECOND_SERVICE_ID] }))
+        .success,
+    ).toBe(true);
   });
 
   it('rejects impossible calendar dates', () => {
-    expect(firstIssue(buildPayload({ date: '2026-02-31' }))).toBe('تاریخ واردشده در تقویم معتبر نیست.');
+    expect(firstIssue(buildPayload({ date: '2026-02-31' }))).toBe(
+      'تاریخ واردشده در تقویم معتبر نیست.',
+    );
   });
 
   it('R3: rejects dates in the past', () => {
-    expect(firstIssue(buildPayload({ date: '2026-01-02' }))).toBe('امکان انتخاب تاریخ در گذشته وجود ندارد.');
+    expect(firstIssue(buildPayload({ date: '2026-01-02' }))).toBe(
+      'امکان انتخاب تاریخ در گذشته وجود ندارد.',
+    );
   });
 
   it('R3: rejects today times that already started (Asia/Tehran)', () => {
@@ -125,7 +168,9 @@ describe('bookingRequestSchema', () => {
   });
 
   it('rejects bookings further than 7 days ahead but accepts the last allowed day', () => {
-    expect(firstIssue(buildPayload({ date: '2026-01-11' }))).toBe('رزرو نوبت حداکثر تا ۷ روز آینده مجاز است.');
+    expect(firstIssue(buildPayload({ date: '2026-01-11' }))).toBe(
+      'رزرو نوبت حداکثر تا ۷ روز آینده مجاز است.',
+    );
     expect(firstIssue(buildPayload({ date: '2026-01-10' }))).toBeUndefined();
   });
 

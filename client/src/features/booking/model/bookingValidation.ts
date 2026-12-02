@@ -232,3 +232,39 @@ export function buildBookingPayload(draft: BookingFormData): BookingFormData {
     time: draft.time,
   };
 }
+
+const BOOKING_ERROR_FIELDS: Array<keyof BookingValidationErrors> = [
+  'fullName',
+  'phone',
+  'serviceIds',
+  'date',
+  'time',
+];
+
+/**
+ * Extracts per-field Persian validation messages from a server HTTP 422 `errors` object.
+ */
+export function mapServerErrorsToFieldErrors(
+  serverErrors?: Record<string, unknown>,
+): BookingValidationErrors {
+  if (!serverErrors || typeof serverErrors !== 'object') {
+    return {};
+  }
+
+  const mapped: BookingValidationErrors = {};
+  for (const field of BOOKING_ERROR_FIELDS) {
+    const raw = serverErrors[field];
+    if (Array.isArray(raw)) {
+      const firstMsg = raw.find(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0,
+      );
+      if (firstMsg) {
+        mapped[field] = firstMsg;
+      }
+    } else if (typeof raw === 'string' && raw.trim().length > 0) {
+      mapped[field] = raw;
+    }
+  }
+
+  return mapped;
+}

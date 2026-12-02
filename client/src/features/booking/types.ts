@@ -14,6 +14,8 @@ export interface BookingValidationErrors {
   time?: string;
 }
 
+export type ServerValidationErrors = Partial<Record<keyof BookingValidationErrors, string[]>>;
+
 export interface ConfirmedServiceItem {
   id: string;
   name: string;

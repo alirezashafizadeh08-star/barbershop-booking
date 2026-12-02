@@ -5,6 +5,7 @@ import {
 } from '../src/features/services/model/serviceRules.ts';
 import {
   buildBookingPayload,
+  mapServerErrorsToFieldErrors,
   validateBookingDraft,
 } from '../src/features/booking/model/bookingValidation.ts';
 import type { Service } from '../src/features/services/types.ts';
@@ -78,5 +79,18 @@ describe('bookingValidation draft helpers (extracted pure logic)', () => {
     );
     expect(check.isValid).toBe(false);
     expect(check.errors.serviceIds).toBe('حداقل یک خدمت باید انتخاب شود.');
+  });
+
+  it('maps HTTP 422 server error arrays to per-field Persian strings', () => {
+    expect(
+      mapServerErrorsToFieldErrors({
+        fullName: ['لطفاً نام و نام خانوادگی خود را وارد کنید.'],
+        phone: ['شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.'],
+        unknownField: ['نادیده گرفته شود'],
+      }),
+    ).toEqual({
+      fullName: 'لطفاً نام و نام خانوادگی خود را وارد کنید.',
+      phone: 'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+    });
   });
 });

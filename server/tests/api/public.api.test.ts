@@ -9,8 +9,8 @@ const app = createApp();
 const NOW_UTC = '2026-01-03T08:00:00Z';
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111';
 
-function service(durationMinutes: number) {
-  return { id: SERVICE_ID, name: 'اصلاح مو', durationMinutes, priceToman: 250000 };
+function service(durationMinutes: number, id = SERVICE_ID, name = 'اصلاح مو') {
+  return { id, name, durationMinutes, priceToman: 250000 };
 }
 
 function mockActiveBarber(durationMinutes = 30) {
@@ -23,11 +23,13 @@ function mockActiveBarber(durationMinutes = 30) {
 
 function mockCreateEchoesData() {
   prismaMock.customer.upsert.mockResolvedValue({ id: 'customer-1', phone: '09123456789' });
-  prismaMock.appointment.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-    id: 'appointment-1',
-    createdAt: new Date(NOW_UTC),
-    ...data,
-  }));
+  prismaMock.appointment.create.mockImplementation(
+    async ({ data }: { data: Record<string, unknown> }) => ({
+      id: 'appointment-1',
+      createdAt: new Date(NOW_UTC),
+      ...data,
+    }),
+  );
 }
 
 function bookingBody(overrides: Record<string, unknown> = {}) {
@@ -105,7 +107,7 @@ describe('unknown routes and malformed bodies', () => {
 });
 
 describe('POST /api/appointments', () => {
-  it('creates a CONFIRMED appointment with a tracking code (201)', async () => {
+  it('creates a CONFIRMED appointment with a tracking code (201) for Persian & ASCII R10 phones', async () => {
     mockActiveBarber(30);
     prismaMock.appointment.findFirst.mockResolvedValue(null);
     mockCreateEchoesData();
@@ -122,7 +124,6 @@ describe('POST /api/appointments', () => {
       priceToman: 250000,
       date: '2026-01-04',
       time: '10:00',
-      // 10:00 Tehran == 06:30 UTC, 30-minute service
       startAt: '2026-01-04T06:30:00.000Z',
       endAt: '2026-01-04T07:00:00.000Z',
     });
@@ -137,8 +138,8 @@ describe('POST /api/appointments', () => {
 
     await request(app).post('/api/appointments').send(bookingBody({ time: '14:00' }));
 
-    const start = new Date('2026-01-04T10:30:00.000Z'); // 14:00 Tehran
-    const end = new Date('2026-01-04T11:30:00.000Z'); // 15:00 Tehran
+    const start = new Date('2026-01-04T10:30:00.000Z');
+    const end = new Date('2026-01-04T11:30:00.000Z');
     expect(prismaMock.appointment.findFirst).toHaveBeenCalledWith({
       where: {
         barberId: 'barber-1',
@@ -179,40 +180,69 @@ describe('POST /api/appointments', () => {
     },
   );
 
-  it('returns 400 for invalid input without touching the database', async () => {
-    const res = await request(app).post('/api/appointments').send(bookingBody({ phone: '123' }));
+  it('returns 422 with fullName error when customer name is empty', async () => {
+    const res = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ fullName: '   ' }));
 
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe('شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.');
-    expect(res.body.errors.phone).toBeDefined();
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe('لطفاً نام و نام خانوادگی خود را وارد کنید.');
+    expect(res.body.errors.fullName?.[0]).toBe('لطفاً نام و نام خانوادگی خود را وارد کنید.');
     expect(prismaMock.barber.findFirst).not.toHaveBeenCalled();
   });
 
-  it('R1: rejects Fridays', async () => {
-    const res = await request(app).post('/api/appointments').send(bookingBody({ date: '2026-01-09' }));
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe('آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.');
+  it('R10: returns 422 with phone error for invalid mobile numbers without touching the database', async () => {
+    for (const phone of ['123', '08123456789', '0912345678', '۰۸۱۲۳۴۵۶۷۸۹']) {
+      const res = await request(app).post('/api/appointments').send(bookingBody({ phone }));
+
+      expect(res.status).toBe(422);
+      expect(res.body.message).toBe('شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.');
+      expect(res.body.errors.phone).toEqual([
+        'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+      ]);
+    }
+    expect(prismaMock.barber.findFirst).not.toHaveBeenCalled();
   });
 
-  it('R3: rejects past dates and past times today', async () => {
-    const pastDate = await request(app).post('/api/appointments').send(bookingBody({ date: '2026-01-02' }));
-    expect(pastDate.status).toBe(400);
+  it('R1: rejects Fridays with 422 and date field error', async () => {
+    const res = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ date: '2026-01-09' }));
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe(
+      'آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.',
+    );
+    expect(res.body.errors.date).toEqual([
+      'آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.',
+    ]);
+  });
+
+  it('R3: rejects past dates and past times today with 422 and corresponding field keys', async () => {
+    const pastDate = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ date: '2026-01-02' }));
+    expect(pastDate.status).toBe(422);
     expect(pastDate.body.message).toBe('امکان انتخاب تاریخ در گذشته وجود ندارد.');
+    expect(pastDate.body.errors.date).toEqual(['امکان انتخاب تاریخ در گذشته وجود ندارد.']);
 
     const pastTime = await request(app)
       .post('/api/appointments')
       .send(bookingBody({ date: '2026-01-03', time: '11:00' }));
-    expect(pastTime.status).toBe(400);
+    expect(pastTime.status).toBe(422);
     expect(pastTime.body.message).toBe('امکان انتخاب ساعت در گذشته یا زمان فعلی وجود ندارد.');
+    expect(pastTime.body.errors.time).toEqual([
+      'امکان انتخاب ساعت در گذشته یا زمان فعلی وجود ندارد.',
+    ]);
   });
 
-  it('R1: rejects a 60-minute service that would end after 20:00', async () => {
+  it('R1: rejects a 60-minute service that would end after 20:00 with 422 on time field', async () => {
     mockActiveBarber(60);
 
     const res = await request(app).post('/api/appointments').send(bookingBody({ time: '19:30' }));
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(res.body.message).toContain('آخرین ساعت شروع مجاز 19:00 است.');
+    expect(res.body.errors.time?.[0]).toContain('آخرین ساعت شروع مجاز 19:00 است.');
     expect(prismaMock.appointment.create).not.toHaveBeenCalled();
   });
 
@@ -226,16 +256,59 @@ describe('POST /api/appointments', () => {
     expect(res.status).toBe(201);
   });
 
-  it('returns 400 when a selected service is unknown or inactive', async () => {
+  it('returns 422 on serviceIds when service ID is malformed, duplicate, or inactive/unknown', async () => {
+    const malformed = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ serviceIds: ['invalid-id'] }));
+    expect(malformed.status).toBe(422);
+    expect(malformed.body.errors.serviceIds).toEqual(['شناسه خدمت نامعتبر است.']);
+
+    const duplicate = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ serviceIds: [SERVICE_ID, SERVICE_ID] }));
+    expect(duplicate.status).toBe(422);
+    expect(duplicate.body.errors.serviceIds).toEqual(['شناسه خدمات انتخابی نباید تکراری باشد.']);
+
     prismaMock.barber.findFirst.mockResolvedValue({
       id: 'barber-1',
       branchId: 'branch-1',
       branch: { services: [] },
     });
 
-    const res = await request(app).post('/api/appointments').send(bookingBody());
+    const inactive = await request(app).post('/api/appointments').send(bookingBody());
+    expect(inactive.status).toBe(422);
+    expect(inactive.body.message).toBe(
+      'یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.',
+    );
+    expect(inactive.body.errors.serviceIds).toEqual([
+      'یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.',
+    ]);
+  });
 
-    expect(res.status).toBe(400);
-    expect(res.body.message).toBe('یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.');
+  it('C2/D3: enforces mutual exclusion of «اصلاح مو» and «اصلاح مو و ریش» using real DB records regardless of UUIDs (422)', async () => {
+    const customHaircutId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const customComboId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    prismaMock.barber.findFirst.mockResolvedValue({
+      id: 'barber-1',
+      branchId: 'branch-1',
+      branch: {
+        services: [
+          service(30, customHaircutId, 'اصلاح مو'),
+          service(60, customComboId, 'اصلاح مو و ریش'),
+        ],
+      },
+    });
+
+    const res = await request(app)
+      .post('/api/appointments')
+      .send(bookingBody({ serviceIds: [customHaircutId, customComboId] }));
+
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe('امکان انتخاب هم‌زمان «اصلاح مو» و «اصلاح مو و ریش» وجود ندارد.');
+    expect(res.body.errors.serviceIds).toEqual([
+      'امکان انتخاب هم‌زمان «اصلاح مو» و «اصلاح مو و ریش» وجود ندارد.',
+    ]);
+    expect(prismaMock.appointment.create).not.toHaveBeenCalled();
   });
 });

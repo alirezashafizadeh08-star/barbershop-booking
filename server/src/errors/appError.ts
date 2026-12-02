@@ -17,8 +17,19 @@ export class BadRequestError extends AppError {
   }
 }
 
+export class ValidationError extends AppError {
+  public readonly errors?: Record<string, string[]>;
+
+  constructor(message: string, errors?: Record<string, string[]>) {
+    super(message, 422);
+    this.errors = errors;
+  }
+}
+
 export class ConflictError extends AppError {
-  constructor(message = 'این بازه زمانی قبلاً رزرو شده است. لطفاً ساعت یا تاریخ دیگری را انتخاب کنید.') {
+  constructor(
+    message = 'این بازه زمانی قبلاً رزرو شده است. لطفاً ساعت یا تاریخ دیگری را انتخاب کنید.',
+  ) {
     super(message, 409);
   }
 }

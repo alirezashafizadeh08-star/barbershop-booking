@@ -1,7 +1,7 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { apiRouter } from './routes/index.ts';
-import { AppError } from './errors/appError.ts';
+import { AppError, ValidationError } from './errors/appError.ts';
 
 export function createApp() {
   const app = express();
@@ -26,6 +26,14 @@ export function createApp() {
       (error as Record<string, unknown>)['type'] === 'entity.parse.failed'
     ) {
       res.status(400).json({ message: 'بدنه درخواست JSON نامعتبر است.' });
+      return;
+    }
+
+    if (error instanceof ValidationError) {
+      res.status(422).json({
+        message: error.message,
+        errors: error.errors,
+      });
       return;
     }
 

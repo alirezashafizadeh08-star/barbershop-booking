@@ -146,4 +146,74 @@ describe('BookingForm', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByText('نوبت شما با موفقیت ثبت شد!')).not.toBeInTheDocument();
   });
+
+  it('renders HTTP 422 field errors from the server directly next to their corresponding inputs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(422, {
+          message: 'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+          errors: {
+            fullName: ['نام و نام خانوادگی باید حداقل ۲ حرف باشد.'],
+            phone: ['شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.'],
+            date: ['آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.'],
+            time: ['با توجه به مدت‌زمان خدمت (60 دقیقه)، آخرین ساعت شروع مجاز 19:00 است.'],
+            serviceIds: ['یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.'],
+          },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<BookingForm services={SERVICES} />);
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: 'ثبت نوبت' }));
+
+    expect(
+      await screen.findByText('نام و نام خانوادگی باید حداقل ۲ حرف باشد.'),
+    ).toBeInTheDocument();
+
+    const nameFieldWrapper = screen.getByLabelText(/نام و نام خانوادگی/).closest('div');
+    const phoneFieldWrapper = screen.getByLabelText(/شماره موبایل/).closest('div');
+    const dateFieldWrapper = screen.getByLabelText(/تاریخ نوبت/).closest('div');
+    const timeFieldWrapper = screen.getByLabelText(/ساعت نوبت/).closest('div');
+
+    expect(nameFieldWrapper).toHaveTextContent('نام و نام خانوادگی باید حداقل ۲ حرف باشد.');
+    expect(phoneFieldWrapper).toHaveTextContent(
+      'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+    );
+    expect(dateFieldWrapper).toHaveTextContent(
+      'آرایشگاه در روزهای جمعه تعطیل است. لطفاً روز دیگری را انتخاب کنید.',
+    );
+    expect(timeFieldWrapper).toHaveTextContent(
+      'با توجه به مدت‌زمان خدمت (60 دقیقه)، آخرین ساعت شروع مجاز 19:00 است.',
+    );
+    expect(
+      screen.getByText('یک یا چند خدمت انتخاب‌شده معتبر نیستند یا غیرفعال شده‌اند.'),
+    ).toBeInTheDocument();
+  });
+
+  it('preserves general banner message alongside field errors when 422 includes a distinct top-level message', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(422, {
+          message: 'اطلاعات ارسالی نامعتبر است.',
+          errors: {
+            phone: ['شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.'],
+          },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<BookingForm services={SERVICES} />);
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: 'ثبت نوبت' }));
+
+    expect(await screen.findByText('اطلاعات ارسالی نامعتبر است.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/شماره موبایل/).closest('div')).toHaveTextContent(
+      'شماره موبایل باید با ۰۹ شروع شود و دقیقاً ۱۱ رقم باشد.',
+    );
+  });
 });

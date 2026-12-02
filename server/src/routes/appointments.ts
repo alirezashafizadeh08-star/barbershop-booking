@@ -2,13 +2,14 @@ import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { bookingRequestSchema } from '../utils/bookingValidation.ts';
 import { createAppointment } from '../services/appointment.service.ts';
-import { AppError, ConflictError } from '../errors/appError.ts';
+import { AppError, ConflictError, ValidationError } from '../errors/appError.ts';
 
 export const appointmentsRouter = Router();
 
 /**
  * POST /api/appointments
  * Public booking endpoint: creates a confirmed appointment with unique tracking code.
+ * Returns HTTP 422 with field-level Persian errors when booking input is invalid.
  */
 appointmentsRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -17,9 +18,11 @@ appointmentsRouter.post('/', async (req: Request, res: Response, next: NextFunct
     if (!parseResult.success) {
       const fieldErrors = parseResult.error.flatten().fieldErrors;
       const firstErrorMessage =
-        Object.values(fieldErrors).flat()[0] || 'اطلاعات ارسالی نامعتبر است.';
+        Object.values(fieldErrors).flat().find(Boolean) ||
+        parseResult.error.issues[0]?.message ||
+        'اطلاعات ارسالی نامعتبر است.';
 
-      res.status(400).json({
+      res.status(422).json({
         message: firstErrorMessage,
         errors: fieldErrors,
       });
@@ -37,6 +40,14 @@ appointmentsRouter.post('/', async (req: Request, res: Response, next: NextFunct
       errorMessage.includes('appointments_no_overlap_active')
     ) {
       next(new ConflictError());
+      return;
+    }
+
+    if (error instanceof ValidationError) {
+      res.status(422).json({
+        message: error.message,
+        errors: error.errors,
+      });
       return;
     }
 
